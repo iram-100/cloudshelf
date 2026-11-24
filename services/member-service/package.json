@@ -1,0 +1,29 @@
+{
+  "name": "member-service",
+  "version": "1.0.0",
+  "description": "CloudShelf Member & Auth Service (library accounts, login, roles)",
+  "main": "src/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "jest",
+    "test:coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "mysql2": "^3.11.5",
+    "winston": "^3.17.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "collectCoverageFrom": ["src/validation.js"],
+    "coverageThreshold": { "global": { "branches": 80, "lines": 90 } }
+  }
+}
