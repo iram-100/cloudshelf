@@ -1,0 +1,189 @@
+# CloudShelf Library: the whole system as code (Lab 7.1 style).
+# Every secret comes from .env (never committed). Only the gateway
+# publishes a port; everything else is reachable only inside the network.
+#
+#   docker compose up -d --build     start everything
+#   docker compose ps                check all 7 containers are healthy
+#   curl http://localhost:8000/health
+
+x-node-service: &node-service
+  restart: unless-stopped
+  networks: [cloudshelf-network]
+  mem_limit: 256m
+  cpus: 0.5
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # ---------- Data stores ----------
+  db:
+    image: mysql:8.4
+    container_name: cloudshelf-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-cloudshelf_db}
+      MYSQL_USER: ${MYSQL_USER:-cloudshelf_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      # 127.0.0.1 (TCP), not localhost (socket): during first-time init MySQL runs a
+      # temporary socket-only server, and "localhost" would report healthy too early.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+    networks: [cloudshelf-network]
+
+  mongo:
+    image: mongo:7
+    container_name: cloudshelf-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Set MONGO_PASSWORD in .env}
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    restart: unless-stopped
+    networks: [cloudshelf-network]
+
+  redis:
+    image: redis:8-alpine
+    container_name: cloudshelf-redis
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [cloudshelf-network]
+
+  # ---------- Microservices ----------
+  member-service:
+    <<: *node-service
+    build: ./services/member-service
+    container_name: cloudshelf-member-service
+    environment:
+      PORT: 3001
+      DB_HOST: db
+      DB_USER: ${MYSQL_USER:-cloudshelf_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_NAME: ${MYSQL_DATABASE:-cloudshelf_db}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Library Admin}
+      LOG_LEVEL: ${LOG_LEVEL:-http}
+    volumes:
+      - member_logs:/app/logs
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  catalog-service:
+    <<: *node-service
+    build: ./services/catalog-service
+    container_name: cloudshelf-catalog-service
+    environment:
+      PORT: 3002
+      DB_HOST: db
+      DB_USER: ${MYSQL_USER:-cloudshelf_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_NAME: ${MYSQL_DATABASE:-cloudshelf_db}
+      LOG_LEVEL: ${LOG_LEVEL:-http}
+    volumes:
+      - catalog_logs:/app/logs
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3002/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  loan-service:
+    <<: *node-service
+    build: ./services/loan-service
+    container_name: cloudshelf-loan-service
+    environment:
+      PORT: 3003
+      MONGO_URL: mongodb://${MONGO_USER:-admin}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+      MONGO_DB: cloudshelf_db
+      REDIS_URL: redis://redis:6379
+      MEMBER_SERVICE_URL: http://member-service:3001
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      LOAN_DAYS: ${LOAN_DAYS:-14}
+      MAX_RENEWALS: ${MAX_RENEWALS:-2}
+      MAX_HOLDS: ${MAX_HOLDS:-3}
+      HOLD_PICKUP_DAYS: ${HOLD_PICKUP_DAYS:-3}
+      LOG_LEVEL: ${LOG_LEVEL:-http}
+    volumes:
+      - loan_logs:/app/logs
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      member-service: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3003/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  api-gateway:
+    <<: *node-service
+    build: ./services/api-gateway
+    container_name: cloudshelf-api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: 8000
+      MEMBER_SERVICE_URL: http://member-service:3001
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      LOAN_SERVICE_URL: http://loan-service:3003
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-http}
+    volumes:
+      - gateway_logs:/app/logs
+    depends_on:
+      member-service: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+      loan-service: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  mysql_data:
+  mongo_data:
+  redis_data:
+  member_logs:
+  catalog_logs:
+  loan_logs:
+  gateway_logs:
+
+networks:
+  cloudshelf-network:
