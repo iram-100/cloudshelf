@@ -24,6 +24,12 @@ async function connectStores({ mongoUrl, mongoDb, redisUrl }) {
     loans.createIndex({ memberId: 1, borrowedAt: -1 }),          // a member's history
     loans.createIndex({ status: 1, dueAt: 1 }),                   // overdue report
     loans.createIndex({ checkoutId: 1 }),
+    // A member can never hold two active loans of the same title, even if
+    // two requests race: the database refuses the second insert.
+    loans.createIndex(
+      { memberId: 1, bookId: 1 },
+      { unique: true, partialFilterExpression: { status: 'active' }, name: 'one_active_loan_per_book' }
+    ),
     holds.createIndex({ bookId: 1, status: 1, createdAt: 1 }),    // next in the queue
     holds.createIndex({ status: 1, readyUntil: 1 }),              // expired pickups
     // One open hold per member per book, enforced by the database itself

@@ -50,9 +50,22 @@ function loansRouter({ loans, holds, basketStore, clients, holdsService, setting
     }
   }
 
-  // POST /api/loans  — check out everything in the basket
+  // POST /api/loans  — check out everything in the basket.
+  // A per-member lock makes checkout single-flight: two clicks (or two tabs)
+  // cannot both read the same basket and get past the loan limit together.
   router.post('/', wrap(async (req, res) => {
     const { memberId } = req.caller;
+    if (!(await basketStore.lockCheckout(memberId))) {
+      return res.status(409).json({ error: 'A checkout is already in progress for your account' });
+    }
+    try {
+      await checkout(req, res, memberId);
+    } finally {
+      await basketStore.unlockCheckout(memberId);
+    }
+  }));
+
+  async function checkout(req, res, memberId) {
     const now = new Date();
 
     // Ask the member service that this member still exists (Lab 5.1, Part 8)
@@ -95,23 +108,31 @@ function loansRouter({ loans, holds, basketStore, clients, holdsService, setting
     try {
       await loans.insertMany(docs);
     } catch (err) {
+      // insertMany may have saved some documents before failing: remove them all
+      await loans.deleteMany({ checkoutId }).catch((e) =>
+        logger.error('Could not remove partial checkout', { checkoutId, error: e.message })
+      );
       await releaseCopies(reserved, now);
+      if (err.code === 11000) {
+        return res.status(409).json({ error: 'You already have one of these books on loan' });
+      }
       throw err;
     }
 
     // Checkout: the basket (temporary, Redis) became loans (permanent, MongoDB).
-    // Books that were gone stay in the basket so the member can place a hold.
-    const left = basket.items.filter((item) => unavailable.some((u) => u.bookId === item.bookId));
-    await basketStore.write(memberId, { items: left });
+    // Only the borrowed books leave the basket; books that were gone stay
+    // there so the member can place a hold on them.
+    await basketStore.remove(memberId, docs.map((doc) => doc.bookId));
 
     logger.info('Checkout complete', { memberId, checkoutId, books: docs.length, unavailable: unavailable.length });
     res.status(201).json({
-      message: `Borrowed ${docs.length} book(s). Due back ${docs[0].dueAt.toISOString().slice(0, 10)}`,
+      // No date in the text: the browser shows dueAt in the reader's own time zone
+      message: `Borrowed ${docs.length} book(s) for ${settings.LOAN_DAYS} days`,
       checkoutId,
       loans: docs.map((doc) => presentLoan(doc, now)),
       unavailable
     });
-  }));
+  }
 
   // GET /api/loans/member/:memberId?status=active|returned
   // (the gateway allows the member themselves or library staff)
@@ -230,7 +251,7 @@ function loansRouter({ loans, holds, basketStore, clients, holdsService, setting
     if (!renewed) return res.status(409).json({ error: 'The loan changed while renewing. Please try again' });
 
     res.json({
-      message: `Renewed. New due date ${newDue.toISOString().slice(0, 10)}`,
+      message: `Renewed for another ${settings.LOAN_DAYS} days`,
       renewalsLeft: settings.MAX_RENEWALS - renewed.renewals,
       loan: presentLoan(renewed, now)
     });

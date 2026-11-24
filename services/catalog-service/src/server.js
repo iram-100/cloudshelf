@@ -170,6 +170,26 @@ app.patch('/api/books/:id', async (req, res) => {
   }
 });
 
+// ── DELETE /api/books/:id  (librarian or admin: withdraw a title)
+// Only when every copy is on the shelf. A book that is on loan or set aside
+// for a hold cannot disappear, or its loan would point at nothing.
+app.delete('/api/books/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ success: false, error: 'Book id must be a positive whole number' });
+  try {
+    const [result] = await db.query(Q.deleteIfAllOnShelf, [id]);
+    if (result.affectedRows === 0) {
+      const [rows] = await db.query(Q.bookById, [id]);
+      if (rows.length === 0) return res.status(404).json({ success: false, error: 'Book not found' });
+      return res.status(409).json({ success: false, error: 'Some copies are on loan or on hold. Withdraw it once they are back' });
+    }
+    logger.info('Book withdrawn', { bookId: id, by: req.headers['x-member-email'] });
+    res.json({ success: true, message: 'Book withdrawn from the catalogue', bookId: id });
+  } catch (err) {
+    fail(res, err, 'Could not withdraw book');
+  }
+});
+
 // ══ INTERNAL (loan service only) ═════════════════════════════════
 
 // Take one copy off the shelf. 409 when none are left.

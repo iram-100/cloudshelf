@@ -61,6 +61,9 @@ module.exports = {
   takeCopy: 'UPDATE books SET available_copies = available_copies - 1 WHERE id = ? AND available_copies > 0',
   putCopyBack: 'UPDATE books SET available_copies = available_copies + 1 WHERE id = ? AND available_copies < total_copies',
 
+  // Withdraw a title only when no copy is out (on loan or set aside for a hold)
+  deleteIfAllOnShelf: 'DELETE FROM books WHERE id = ? AND available_copies = total_copies',
+
   // Change the number of copies the library owns. Copies currently out
   // (total - available) must still fit, so the WHERE blocks shrinking below that.
   // available is updated first, while total_copies still holds the old value.
