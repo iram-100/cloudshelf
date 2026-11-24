@@ -1,6 +1,6 @@
 // Pure rules for the catalogue: ISBN checks, new-book input, search input.
-// This replaces CloudEats' validateRating (Lab 6.2): a library needs to
-// reject a mistyped ISBN the way the food app rejected a 6-star rating.
+// A mistyped ISBN must be rejected before it reaches the database, and
+// Jest can test every rule here without a database.
 
 const MAX_COPIES = 100;
 const MIN_YEAR = 1000;

@@ -1,5 +1,5 @@
 // ════════════════════════════════════════════════════════════════
-// CloudShelf LOAN SERVICE (was CloudEats order-service)
+// CloudShelf LOAN SERVICE
 //   Owns:  borrowing basket (Redis), loans + holds (MongoDB)
 //   Calls: member-service (does this member exist, what is their limit)
 //          catalog-service (take a copy off the shelf / put it back)

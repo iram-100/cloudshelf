@@ -94,7 +94,7 @@ function holdsRouter({ holds, loans, clients, holdsService, settings }) {
     res.json({ bookId, holds: await withPositions(list) });
   }));
 
-  // DELETE /api/holds/:holdId  (cancel; the owner or staff)
+  // DELETE /api/holds/:holdId  (cancel; the member who placed it, or staff)
   router.delete('/:holdId', wrap(async (req, res) => {
     const holdId = parseObjectId(req.params.holdId);
     if (!holdId) return res.status(400).json({ error: 'holdId is not a valid id' });

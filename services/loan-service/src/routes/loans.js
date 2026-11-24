@@ -1,4 +1,4 @@
-// Loans in MongoDB (was CloudEats orders).
+// Loans in MongoDB.
 // One document per borrowed book, because each book is returned and
 // renewed on its own. Books borrowed together share a checkoutId.
 const express = require('express');
@@ -18,22 +18,34 @@ function loansRouter({ loans, holds, basketStore, clients, holdsService, setting
 
   // Take each basket book off the shelf (or claim the copy set aside by a hold).
   // Returns the books we got and the ones that were gone.
+  // If anything unexpected fails part-way (catalogue down, Mongo error),
+  // the copies already taken are put back before the error is passed on.
   async function reserveCopies(memberId, items, now) {
     const reserved = [];
     const unavailable = [];
-    for (const item of items) {
-      const hold = await holdsService.claimReadyHold(memberId, item.bookId, now);
-      if (hold) {
-        reserved.push({ ...item, holdId: hold._id });
-        continue;
+    try {
+      for (const item of items) {
+        const hold = await holdsService.claimReadyHold(memberId, item.bookId, now);
+        if (hold) {
+          reserved.push({ ...item, holdId: hold._id });
+          continue;
+        }
+        try {
+          await clients.takeCopy(item.bookId);
+          reserved.push({ ...item, holdId: null });
+        } catch (err) {
+          if (err.status === 409) {
+            unavailable.push({ bookId: item.bookId, title: item.title, reason: 'No copies left on the shelf' });
+          } else if (err.status === 404) {
+            unavailable.push({ bookId: item.bookId, title: item.title, reason: 'No longer in the catalogue' });
+          } else {
+            throw err;
+          }
+        }
       }
-      try {
-        await clients.takeCopy(item.bookId);
-        reserved.push({ ...item, holdId: null });
-      } catch (err) {
-        if (err.status !== 409) throw err;
-        unavailable.push({ bookId: item.bookId, title: item.title, reason: 'No copies left on the shelf' });
-      }
+    } catch (err) {
+      await releaseCopies(reserved, now);
+      throw err;
     }
     return { reserved, unavailable };
   }
@@ -55,13 +67,14 @@ function loansRouter({ loans, holds, basketStore, clients, holdsService, setting
   // cannot both read the same basket and get past the loan limit together.
   router.post('/', wrap(async (req, res) => {
     const { memberId } = req.caller;
-    if (!(await basketStore.lockCheckout(memberId))) {
+    const lockToken = await basketStore.lockCheckout(memberId);
+    if (!lockToken) {
       return res.status(409).json({ error: 'A checkout is already in progress for your account' });
     }
     try {
       await checkout(req, res, memberId);
     } finally {
-      await basketStore.unlockCheckout(memberId);
+      await basketStore.unlockCheckout(memberId, lockToken);
     }
   }));
 

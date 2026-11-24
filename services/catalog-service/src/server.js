@@ -1,5 +1,5 @@
 // ════════════════════════════════════════════════════════════════
-// CloudShelf CATALOG SERVICE (was CloudEats menu-service)
+// CloudShelf CATALOG SERVICE
 //   Owns:  genres + books tables (MySQL)
 //   Does:  browse/search books, librarian adds/edits books,
 //          and keeps the count of copies on the shelf.
@@ -70,7 +70,7 @@ app.get('/api/books', async (req, res) => {
   }
 });
 
-// ── GET /api/books/genre/:genre  (CloudEats had /api/menu/category/:category)
+// ── GET /api/books/genre/:genre
 app.get('/api/books/genre/:genre', async (req, res) => {
   try {
     const [rows] = await db.query(

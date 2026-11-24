@@ -1,6 +1,5 @@
 /**
- * Unit tests for catalogue rules. In CloudEats this file tested validateRating;
- * a library's equivalent is "is this ISBN real, and is this book record sane?"
+ * Unit tests for catalogue rules: is this ISBN real, and is this book record sane?
  */
 const {
   validateIsbn,

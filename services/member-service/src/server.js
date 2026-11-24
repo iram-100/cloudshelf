@@ -1,5 +1,5 @@
 // ════════════════════════════════════════════════════════════════
-// CloudShelf MEMBER SERVICE (was CloudEats user-service)
+// CloudShelf MEMBER SERVICE
 //   Owns:  members table (MySQL)
 //   Does:  register, login (issues JWT), member lookup, admin roles
 //   Trust: only reachable through the API gateway, which verifies the

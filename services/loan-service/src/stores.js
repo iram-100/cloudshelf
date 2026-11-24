@@ -1,6 +1,6 @@
 // MongoDB (loans + holds, permanent) and Redis (borrowing basket, temporary).
-// Same split as CloudEats Lab 4.2: the cart was temporary (Redis), the
-// order was permanent (MongoDB). Here the basket expires, the loan stays.
+// Temporary data goes to Redis (the basket expires after an hour);
+// permanent records go to MongoDB (a loan stays for the member's history).
 const { MongoClient } = require('mongodb');
 const redis  = require('redis');
 const logger = require('./config/logger');

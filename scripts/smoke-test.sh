@@ -63,6 +63,15 @@ register_and_login() {  # register_and_login NAME EMAIL -> sets TOKEN and ID
   ID="$(json "d['memberId']")"
 }
 
+# A random but valid ISBN-13 (978 prefix + correct check digit)
+random_isbn() {
+  "$PY" -c "
+import random
+d=[9,7,8]+[random.randint(0,9) for _ in range(9)]
+s=sum(x*(1 if i%2==0 else 3) for i,x in enumerate(d))
+print(''.join(map(str,d))+str((10-s%10)%10))"
+}
+
 step "1. Health and public catalogue"
 req GET /health;                       expect "gateway /health" 200
 req GET /api/books;                    expect "browse books without logging in" 200
@@ -100,6 +109,9 @@ expect "unknown role rejected" 400
 req POST /api/auth/login "" "{\"email\":\"oliver.$RUN@example.com\",\"password\":\"Library123\"}"
 OLIVER="$(json "d['token']")"
 check "Oliver's new token carries the librarian role" "$(json "d['role']")" "librarian"
+HOLD_JSON="{\"isbn\":\"$(random_isbn)\",\"title\":\"Holds Test Book $RUN\",\"author\":\"Test Author\",\"genre_id\":2,\"shelf_location\":\"SCI-09\",\"total_copies\":1}"
+req POST /api/books "$OLIVER" "$HOLD_JSON"; expect "librarian adds a one-copy book for the holds test" 201
+HB="$(json "d['data']['id']")"
 
 step "3. Security checks"
 req GET "/api/basket/$EMILY_ID";                    expect "basket without a token" 401
@@ -152,45 +164,42 @@ check "only one active loan of that book" "$(json "len([l for l in d['loans'] if
 RACE_LOAN="$(json "[l['_id'] for l in d['loans'] if l['bookId']==9][0]")"
 req POST "/api/loans/$RACE_LOAN/return" "$EMILY";               expect "return it again" 200
 
-step "5. Holds queue  (Cosmos, book 7, only 1 copy)"
-req POST "/api/basket/$EMILY_ID/items" "$EMILY" '{"bookId":7}'; expect "Emily adds Cosmos" 201
+step "5. Holds queue  (a one-copy test book)"
+req POST "/api/basket/$EMILY_ID/items" "$EMILY" "{\"bookId\":$HB}"; expect "Emily adds the one-copy book" 201
 req POST /api/loans "$EMILY" '{}';                              expect "Emily borrows the only copy" 201
 LOAN7="$(json "d['loans'][0]['_id']")"
-req GET /api/books/7
+req GET "/api/books/$HB"
 check "no copies left on the shelf" "$(json "d['data']['available_copies']")" 0
-req POST "/api/basket/$JAMES_ID/items" "$JAMES" '{"bookId":7}'; expect "James cannot borrow it" 409
+req POST "/api/basket/$JAMES_ID/items" "$JAMES" "{\"bookId\":$HB}"; expect "James cannot borrow it" 409
 check "...and is told he can place a hold" "$(json "d['canPlaceHold']")" True
-req POST /api/holds "$JAMES" '{"bookId":7}';                    expect "James places a hold" 201
+req POST /api/holds "$JAMES" "{\"bookId\":$HB}";                    expect "James places a hold" 201
 check "James is first in the queue" "$(json "d['hold']['queuePosition']")" 1
 HOLD="$(json "d['hold']['_id']")"
-req POST /api/holds "$JAMES" '{"bookId":7}';                    expect "second hold on the same book" 409
+req POST /api/holds "$JAMES" "{\"bookId\":$HB}";                    expect "second hold on the same book" 409
 req POST /api/holds "$EMILY" '{"bookId":8}';                    expect "hold on a book that is on the shelf" 409
 req POST "/api/loans/$LOAN7/renew" "$EMILY";                    expect "Emily cannot renew (James waiting)" 409
-req POST "/api/loans/$LOAN7/return" "$EMILY";                   expect "Emily returns Cosmos" 200
+req POST "/api/loans/$LOAN7/return" "$EMILY";                   expect "Emily returns it" 200
 check "copy set aside for the queue" "$(json "'set aside' in d['message']")" True
-req GET /api/books/7
+req GET "/api/books/$HB"
 check "set-aside copy is not back on the shelf" "$(json "d['data']['available_copies']")" 0
 req GET "/api/holds/member/$JAMES_ID" "$JAMES"
 check "James's hold is ready to collect" "$(json "d['holds'][0]['status']")" ready
-req POST "/api/basket/$JAMES_ID/items" "$JAMES" '{"bookId":7}'; expect "James can now add Cosmos" 201
+req POST "/api/basket/$JAMES_ID/items" "$JAMES" "{\"bookId\":$HB}"; expect "James can now add it" 201
 req POST /api/loans "$JAMES" '{}';                              expect "James borrows his held copy" 201
 JLOAN7="$(json "d['loans'][0]['_id']")"
 check "loan is marked as via hold" "$(json "d['loans'][0]['viaHold']")" True
 req GET "/api/holds/member/$JAMES_ID" "$JAMES"
 check "hold is fulfilled" "$(json "d['holds'][0]['status']")" fulfilled
 req POST "/api/loans/$JLOAN7/return" "$OLIVER";                 expect "librarian checks James's book back in" 200
-req GET /api/books/7
+req GET "/api/books/$HB"
 check "copy back on the shelf" "$(json "d['data']['available_copies']")" 1
+req DELETE "/api/books/$HB" "$OLIVER";   expect "withdraw the holds test book" 200
 
 step "6. Librarian tools"
 req GET /api/loans/overdue "$OLIVER";   expect "librarian sees overdue loans" 200
 req GET /api/loans/overdue "$EMILY";    expect "member blocked from overdue report" 403
 req GET /api/loans/stats "$OLIVER";     expect "librarian stats" 200
-NEW_ISBN="$("$PY" -c "
-import random
-d=[9,7,8]+[random.randint(0,9) for _ in range(9)]
-s=sum(x*(1 if i%2==0 else 3) for i,x in enumerate(d))
-print(''.join(map(str,d))+str((10-s%10)%10))")"
+NEW_ISBN="$(random_isbn)"
 BOOK_JSON="{\"isbn\":\"$NEW_ISBN\",\"title\":\"Smoke Test Book $RUN\",\"author\":\"Test Author\",\"genre_id\":3,\"shelf_location\":\"TEC-09\",\"total_copies\":2}"
 req POST /api/books "$EMILY" "$BOOK_JSON";  expect "member cannot add a book" 403
 req POST /api/books "$OLIVER" "$BOOK_JSON"; expect "librarian adds a book" 201

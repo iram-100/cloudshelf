@@ -1,28 +1,42 @@
-// Borrowing basket in Redis (was the CloudEats cart).
+// Borrowing basket in Redis.
 // Key:   basket:member{id}        e.g. basket:member4
 // Type:  HASH, one field per book: field = bookId, value = JSON
 //        { bookId, title, author, isbn, addedAt }
 // TTL:   1 hour, refreshed on every change (abandoned baskets clean themselves up)
 //
-// Why a hash and not one JSON string (as the CloudEats cart was)?
+// Why a hash and not one JSON string?
 // With a single string, two "add" requests at the same moment both read
 // the old basket and the second write wipes out the first book.
 // HSETNX / HDEL change one book at a time, atomically, inside Redis.
 const express = require('express');
+const { randomUUID } = require('crypto');
 const { wrap, requireCaller, requireSameMember } = require('../http');
 const { checkBasketAdd, parsePositiveInt } = require('../rules');
 
 const basketKey = (memberId) => `basket:member${memberId}`;
 const checkoutLockKey = (memberId) => `lock:checkout:member${memberId}`;
-const CHECKOUT_LOCK_SECONDS = 30;
+const CHECKOUT_LOCK_SECONDS = 60;
+// Delete the lock only if it still holds OUR token (atomic inside Redis).
+// Without this, a checkout slower than the lock's expiry could delete the
+// lock a newer checkout is holding.
+const RELEASE_IF_OWNER = `
+  if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+  end
+  return 0`;
 
 function createBasketStore(redisClient, ttlSeconds) {
   return {
     // One checkout at a time per member (SET NX = only if nobody holds it).
+    // Returns a token to release with, or null if a checkout is already running.
     // The lock expires by itself if the service crashes mid-checkout.
-    lockCheckout: async (memberId) =>
-      (await redisClient.set(checkoutLockKey(memberId), '1', { NX: true, EX: CHECKOUT_LOCK_SECONDS })) === 'OK',
-    unlockCheckout: (memberId) => redisClient.del(checkoutLockKey(memberId)),
+    async lockCheckout(memberId) {
+      const token = randomUUID();
+      const ok = await redisClient.set(checkoutLockKey(memberId), token, { NX: true, EX: CHECKOUT_LOCK_SECONDS });
+      return ok === 'OK' ? token : null;
+    },
+    unlockCheckout: (memberId, token) =>
+      redisClient.eval(RELEASE_IF_OWNER, { keys: [checkoutLockKey(memberId)], arguments: [token] }),
 
     async read(memberId) {
       const fields = await redisClient.hGetAll(basketKey(memberId));

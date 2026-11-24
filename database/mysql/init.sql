@@ -1,12 +1,9 @@
 -- ════════════════════════════════════════════════════════════════
 -- CloudShelf Library: MySQL schema (runs once, on an empty volume)
 --
--- CloudEats had:  menu_items, users, orders
--- CloudShelf has: genres, books, members
---   menu_items -> books    (a dish became a title with physical copies)
---   (category) -> genres   (free-text category became its own table)
---   users      -> members  (plus a role and a personal loan limit)
---   orders     -> moved out of MySQL: loans live in MongoDB
+-- Relational data lives here: genres, books, members.
+-- Loans and holds live in MongoDB, the borrowing basket in Redis.
+-- docs/DOMAIN-ADAPTATION.md explains every table and column.
 -- ════════════════════════════════════════════════════════════════
 
 -- ── GENRES ──────────────────────────────────────────────────────
