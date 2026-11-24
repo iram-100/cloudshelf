@@ -13,7 +13,6 @@ It is the CloudEats food ordering system from the labs, moved to a new business.
 | [docs/API.md](docs/API.md) | Every endpoint, who may call it, and example requests |
 | [docs/EXTRA-FEATURE.md](docs/EXTRA-FEATURE.md) | Part C: the holds queue, and why it is designed this way |
 | [docs/VM-SETUP.md](docs/VM-SETUP.md) | Building the Ubuntu VM from nothing (VirtualBox, Lab 1.1) |
-| [docs/REFLECTION.md](docs/REFLECTION.md) | Part B reflection |
 
 ---
 
@@ -130,7 +129,7 @@ cloudshelf-redis             Up 2 minutes (healthy)
 ```bash
 curl http://localhost:8000/health
 curl "http://localhost:8000/api/books?q=orwell"
-./scripts/smoke-test.sh          # 84 end-to-end checks, all should PASS
+./scripts/smoke-test.sh          # 86 end-to-end checks, all should PASS
 ```
 
 - Member site: **http://localhost:8000**. From Windows, use the VM's Host-only address instead, for example `http://192.168.56.10:8000`.
@@ -157,7 +156,7 @@ docker compose down -v     # stop and DELETE all data; init.sql runs again on ne
 |---|---|---|
 | Unit (Jest) | `cd services/<service> && npm ci && npm test` | 158 tests: ISBN check digits, registration rules, loan limits, renewals, overdue maths, holds queue order and expiry, JWT/role middleware, metric labels |
 | Coverage | `npm run test:coverage` | the build fails below 80% branches / 90% lines on the logic modules |
-| End to end | `./scripts/smoke-test.sh` | 84 real requests through the gateway: every role, every attack in Labs 8.1/8.2, a full borrow, renew, return and hold cycle |
+| End to end | `./scripts/smoke-test.sh` | 86 real requests through the gateway: every role, every attack in Labs 8.1/8.2, a full borrow, renew, return and hold cycle |
 
 ## CI/CD
 
@@ -220,7 +219,7 @@ cloudshelf/
 │   └── loan-service/             src/server.js, routes/{basket,loans,holds}.js, rules.js, holds.js
 ├── scripts/
 │   ├── make-env.sh               random secrets into .env
-│   ├── smoke-test.sh             84 end-to-end checks
+│   ├── smoke-test.sh             86 end-to-end checks
 │   └── vm-setup.sh               fresh Ubuntu VM to running app in one go
 ├── docs/                         design, API, extra feature, VM guide, reflection
 └── .github/workflows/ci.yml      unit tests, full-stack test, deploy
