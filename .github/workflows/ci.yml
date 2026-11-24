@@ -1,0 +1,96 @@
+# CloudShelf CI/CD (Labs 6.2 and 7.2, extended to every service)
+#
+#   unit-tests   Jest for all four services, coverage thresholds enforced
+#   integration  builds the real 7-container stack and runs the smoke test
+#   deploy       on a merge to main, redeploys on the Ubuntu VM through a
+#                self-hosted runner (only when the repo variable
+#                DEPLOY_ENABLED is "true", so the pipeline never waits
+#                forever for a runner that is switched off)
+name: CloudShelf CI/CD
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit tests (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [member-service, catalog-service, loan-service, api-gateway]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: services/${{ matrix.service }}/package-lock.json
+
+      - name: Install dependencies
+        working-directory: services/${{ matrix.service }}
+        run: npm ci
+
+      - name: Run tests with coverage
+        working-directory: services/${{ matrix.service }}
+        env:
+          NODE_ENV: test
+        run: npm run test:coverage
+
+  integration:
+    name: Full stack smoke test
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Create .env with random secrets
+        run: ./scripts/make-env.sh
+
+      - name: Validate compose file
+        run: docker compose config --quiet
+
+      - name: Build and start all 7 containers
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Run end-to-end smoke test
+        run: ./scripts/smoke-test.sh
+
+      - name: Show logs if anything failed
+        if: failure()
+        run: docker compose ps -a && docker compose logs --tail 80
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  deploy:
+    name: Deploy to VM
+    needs: integration
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: self-hosted
+    steps:
+      - name: Update code and redeploy
+        run: |
+          set -e
+          cd ~/cloudshelf
+          git pull --ff-only origin main
+          docker compose up -d --build --no-deps member-service catalog-service loan-service api-gateway
+          curl -fsS --retry 10 --retry-delay 3 --retry-connrefused http://localhost:8000/health
+          ./scripts/smoke-test.sh
+          docker compose ps
