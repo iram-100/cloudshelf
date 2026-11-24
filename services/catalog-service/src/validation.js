@@ -58,8 +58,8 @@ function validateNewBook(body = {}, currentYear = new Date().getFullYear()) {
   if (!title || !author) {
     return { valid: false, error: 'title and author are required' };
   }
-  if (title.length > 255 || author.length > 255) {
-    return { valid: false, error: 'title and author must be 255 characters or fewer' };
+  if (title.length > 255 || author.length > 255 || trimmed(body.publisher).length > 255) {
+    return { valid: false, error: 'title, author and publisher must be 255 characters or fewer' };
   }
   if (!Number.isInteger(body.genre_id) || body.genre_id < 1) {
     return { valid: false, error: 'genre_id must be a positive whole number' };

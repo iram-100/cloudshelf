@@ -35,6 +35,10 @@ function parseObjectId(raw) {
 }
 
 function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-vars
+  // Malformed JSON (400) or a body over the size limit (413) from express.json()
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') {
+    return res.status(err.status).json({ error: 'Invalid request body' });
+  }
   if (err instanceof UpstreamError) {
     logger.warn('Upstream call failed', { service: err.service, status: err.status, error: err.message });
     return res.status(err.status).json({ error: err.message });
