@@ -1,0 +1,39 @@
+// MongoDB (loans + holds, permanent) and Redis (borrowing basket, temporary).
+// Same split as CloudEats Lab 4.2: the cart was temporary (Redis), the
+// order was permanent (MongoDB). Here the basket expires, the loan stays.
+const { MongoClient } = require('mongodb');
+const redis  = require('redis');
+const logger = require('./config/logger');
+
+async function connectStores({ mongoUrl, mongoDb, redisUrl }) {
+  const mongoClient = new MongoClient(mongoUrl);
+  await mongoClient.connect();
+  const db = mongoClient.db(mongoDb);
+  logger.info('MongoDB connected', { database: mongoDb });
+
+  const redisClient = redis.createClient({ url: redisUrl });
+  redisClient.on('error', (err) => logger.error('Redis error', { error: err.message }));
+  await redisClient.connect();
+  logger.info('Redis connected');
+
+  const loans = db.collection('loans');
+  const holds = db.collection('holds');
+
+  // Indexes match the questions the service asks most often
+  await Promise.all([
+    loans.createIndex({ memberId: 1, borrowedAt: -1 }),          // a member's history
+    loans.createIndex({ status: 1, dueAt: 1 }),                   // overdue report
+    loans.createIndex({ checkoutId: 1 }),
+    holds.createIndex({ bookId: 1, status: 1, createdAt: 1 }),    // next in the queue
+    holds.createIndex({ status: 1, readyUntil: 1 }),              // expired pickups
+    // One open hold per member per book, enforced by the database itself
+    holds.createIndex(
+      { memberId: 1, bookId: 1 },
+      { unique: true, partialFilterExpression: { open: true }, name: 'one_open_hold_per_book' }
+    )
+  ]);
+
+  return { mongoClient, redisClient, loans, holds };
+}
+
+module.exports = { connectStores };

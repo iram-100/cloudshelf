@@ -1,0 +1,28 @@
+{
+  "name": "loan-service",
+  "version": "1.0.0",
+  "description": "CloudShelf Loan Service (borrowing basket, loans, renewals, holds queue)",
+  "main": "src/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "jest",
+    "test:coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0",
+    "morgan": "^1.10.0",
+    "redis": "^4.7.0",
+    "winston": "^3.17.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "collectCoverageFrom": ["src/rules.js", "src/clients.js", "src/holds.js", "src/config/settings.js"],
+    "coverageThreshold": { "global": { "branches": 80, "lines": 90 } }
+  }
+}
