@@ -129,6 +129,29 @@ check "renewals left" "$(json "d['renewalsLeft']")" 1
 req POST "/api/loans/$LOAN8/return" "$EMILY";                   expect "Emily returns Clean Code" 200
 req POST "/api/loans/$LOAN8/return" "$EMILY";                   expect "returning twice" 409
 
+# Two different books added at the same moment must both stay in the basket
+for b in 9 10; do
+  curl -s -o /dev/null -X POST "$BASE/api/basket/$EMILY_ID/items" \
+    -H "Authorization: Bearer $EMILY" -H 'Content-Type: application/json' -d "{\"bookId\":$b}" &
+done
+wait
+req GET "/api/basket/$EMILY_ID" "$EMILY"
+check "two parallel adds keep both books" "$(json "d['count']")" 2
+req DELETE "/api/basket/$EMILY_ID/items/10" "$EMILY";           expect "remove one book from the basket" 200
+
+# Two checkouts fired at the same moment must borrow the book only once
+for n in 1 2; do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$BASE/api/loans" \
+    -H "Authorization: Bearer $EMILY" -H 'Content-Type: application/json' -d '{}' > "/tmp/cloudshelf_race_$n" &
+done
+wait
+RACE_CREATED="$(cat /tmp/cloudshelf_race_1 /tmp/cloudshelf_race_2 | grep -c '^201$')"
+check "double-click checkout creates exactly one checkout" "$RACE_CREATED" 1
+req GET "/api/loans/member/$EMILY_ID?status=active" "$EMILY"
+check "only one active loan of that book" "$(json "len([l for l in d['loans'] if l['bookId']==9])")" 1
+RACE_LOAN="$(json "[l['_id'] for l in d['loans'] if l['bookId']==9][0]")"
+req POST "/api/loans/$RACE_LOAN/return" "$EMILY";               expect "return it again" 200
+
 step "5. Holds queue  (Cosmos, book 7, only 1 copy)"
 req POST "/api/basket/$EMILY_ID/items" "$EMILY" '{"bookId":7}'; expect "Emily adds Cosmos" 201
 req POST /api/loans "$EMILY" '{}';                              expect "Emily borrows the only copy" 201
@@ -175,6 +198,9 @@ NEW_ID="$(json "d['data']['id']")"
 req PATCH "/api/books/$NEW_ID" "$OLIVER" '{"total_copies":3,"shelf_location":"tec-08"}'; expect "librarian edits copies and shelf" 200
 check "available copies follow the new total" "$(json "d['data']['available_copies']")" 3
 req POST /api/books "$OLIVER" "$BOOK_JSON"; expect "same ISBN twice" 409
+req DELETE "/api/books/$NEW_ID" "$EMILY";   expect "member cannot withdraw a book" 403
+req DELETE "/api/books/$NEW_ID" "$OLIVER";  expect "librarian withdraws the test book" 200
+req GET "/api/books/$NEW_ID";               expect "withdrawn book is gone" 404
 
 step "7. Monitoring"
 req GET /api/admin/metrics "$EMILY";    expect "member blocked from metrics" 403
