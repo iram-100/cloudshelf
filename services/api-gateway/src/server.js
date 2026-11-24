@@ -11,12 +11,13 @@ const { createProxyMiddleware } = require('http-proxy-middleware');
 const logger  = require('./config/logger');
 const morganMiddleware = require('./config/morganLogger');
 const { createAuth } = require('./auth');
+const { createRoleCheck } = require('./roleCheck');
 const { register, metricsMiddleware } = require('./metrics');
 
 const PORT = Number(process.env.PORT) || 8000;
 const VERSION = '1.0.0';
 const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
-const AUTH_RATE_LIMIT = Number(process.env.AUTH_RATE_LIMIT) || 30;
+const AUTH_RATE_LIMIT = Number(process.env.AUTH_RATE_LIMIT) || 60;
 
 // ── Service URLs (Docker Compose DNS names)
 const SERVICES = {
@@ -44,9 +45,14 @@ function proxy(target) {
   });
 }
 
-function buildApp(secret) {
+function buildApp(secret, roleCheck = createRoleCheck({ memberServiceUrl: SERVICES.member })) {
   const auth = createAuth(secret);
-  const { authenticateToken, requireSelf, requireRole, requireSelfOrRole, staffForWrites, STAFF } = auth;
+  const { requireSelf, requireRole, requireSelfOrRole, readsPublic, STAFF } = auth;
+
+  // Logged in = valid JWT, and if the token claims a staff role, that role is still current
+  const authenticated = [auth.authenticateToken, roleCheck.refreshRole];
+  const staffGate = express.Router();
+  staffGate.use(authenticated, requireRole(...STAFF));
 
   const app = express();
   app.disable('x-powered-by');
@@ -79,34 +85,35 @@ function buildApp(secret) {
   // ══════════════════════════════════════════════════════════════
 
   // Public
-  app.use('/api/auth',   authLimiter, proxy(SERVICES.member));       // register + login
-  app.use('/api/genres', proxy(SERVICES.catalog));                   // anyone may browse
-  app.use('/api/books',  staffForWrites, proxy(SERVICES.catalog));   // GET public, POST/PATCH staff
+  app.use('/api/auth',   authLimiter, proxy(SERVICES.member));               // register + login
+  app.use('/api/genres', proxy(SERVICES.catalog));                           // anyone may browse
+  app.use('/api/books',  readsPublic(staffGate), proxy(SERVICES.catalog));   // GET public, POST/PATCH staff
 
   // A member's own data (staff may look members up at the desk)
-  app.use('/api/members/:memberId', authenticateToken, requireSelfOrRole(...STAFF), proxy(SERVICES.member));
-  app.use('/api/basket/:memberId',  authenticateToken, requireSelf, proxy(SERVICES.loan));
-  app.use('/api/loans/member/:memberId', authenticateToken, requireSelfOrRole(...STAFF), proxy(SERVICES.loan));
-  app.use('/api/holds/member/:memberId', authenticateToken, requireSelfOrRole(...STAFF), proxy(SERVICES.loan));
+  app.use('/api/members/:memberId', authenticated, requireSelfOrRole(...STAFF), proxy(SERVICES.member));
+  app.use('/api/basket/:memberId',  authenticated, requireSelf, proxy(SERVICES.loan));
+  app.use('/api/loans/member/:memberId', authenticated, requireSelfOrRole(...STAFF), proxy(SERVICES.loan));
+  app.use('/api/holds/member/:memberId', authenticated, requireSelfOrRole(...STAFF), proxy(SERVICES.loan));
 
   // Staff only
-  app.use('/api/loans/overdue',     authenticateToken, requireRole(...STAFF), proxy(SERVICES.loan));
-  app.use('/api/loans/stats',       authenticateToken, requireRole(...STAFF), proxy(SERVICES.loan));
-  app.use('/api/holds/book',        authenticateToken, requireRole(...STAFF), proxy(SERVICES.loan));
+  app.use('/api/loans/overdue', staffGate, proxy(SERVICES.loan));
+  app.use('/api/loans/stats',   staffGate, proxy(SERVICES.loan));
+  app.use('/api/holds/book',    staffGate, proxy(SERVICES.loan));
 
   // Any logged-in member (the loan service reads who they are from x-member-id)
-  app.use('/api/loans', authenticateToken, proxy(SERVICES.loan));
-  app.use('/api/holds', authenticateToken, proxy(SERVICES.loan));
+  app.use('/api/loans', authenticated, proxy(SERVICES.loan));
+  app.use('/api/holds', authenticated, proxy(SERVICES.loan));
 
   // Metrics: admin only, and they must come BEFORE the /api/admin proxy line
-  app.get('/api/admin/metrics', authenticateToken, requireRole('admin'), async (req, res) => {
+  const adminOnly = [...authenticated, requireRole('admin')];
+  app.get('/api/admin/metrics', adminOnly, async (req, res) => {
     res.set('Content-Type', register.contentType);
     res.send(await register.metrics());
   });
-  app.get('/api/admin/metrics/json', authenticateToken, requireRole('admin'), async (req, res) => {
+  app.get('/api/admin/metrics/json', adminOnly, async (req, res) => {
     res.json(await register.getMetricsAsJSON());
   });
-  app.use('/api/admin', authenticateToken, requireRole('admin'), proxy(SERVICES.member));
+  app.use('/api/admin', adminOnly, proxy(SERVICES.member));
 
   // ── 404 for unknown routes (this includes /internal/*, which is never forwarded)
   app.use((req, res) =>

@@ -21,7 +21,9 @@ function app() {
     id: req.headers['x-member-id'] || null,
     role: req.headers['x-member-role'] || null
   });
-  server.use('/api/books', a.staffForWrites, echo);
+  const staffGate = express.Router();
+  staffGate.use(a.authenticateToken, a.requireRole(...a.STAFF));
+  server.use('/api/books', a.readsPublic(staffGate), echo);
   server.use('/api/basket/:memberId', a.authenticateToken, a.requireSelf, echo);
   server.use('/api/loans/member/:memberId', a.authenticateToken, a.requireSelfOrRole(...a.STAFF), echo);
   server.use('/api/admin', a.authenticateToken, a.requireRole('admin'), echo);
@@ -127,7 +129,7 @@ describe('requireRole', () => {
   });
 });
 
-describe('staffForWrites (catalogue)', () => {
+describe('readsPublic + staff gate (catalogue)', () => {
   test('anyone can browse books', async () => {
     expect((await request(app()).get('/api/books')).status).toBe(200);
   });

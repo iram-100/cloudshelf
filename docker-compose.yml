@@ -161,7 +161,7 @@ services:
       CATALOG_SERVICE_URL: http://catalog-service:3002
       LOAN_SERVICE_URL: http://loan-service:3003
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-30}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-60}
       LOG_LEVEL: ${LOG_LEVEL:-http}
     volumes:
       - gateway_logs:/app/logs

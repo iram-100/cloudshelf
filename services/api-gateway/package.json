@@ -25,7 +25,7 @@
   },
   "jest": {
     "testEnvironment": "node",
-    "collectCoverageFrom": ["src/auth.js", "src/metrics.js"],
+    "collectCoverageFrom": ["src/auth.js", "src/metrics.js", "src/roleCheck.js"],
     "coverageThreshold": { "global": { "branches": 80, "lines": 90 } }
   }
 }

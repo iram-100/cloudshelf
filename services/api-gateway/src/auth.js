@@ -4,6 +4,9 @@
 //   3. requireSelf           – is this YOUR data? (token id == :memberId)
 //   4. requireRole           – are you ALLOWED? (librarian, admin)
 //   5. requireSelfOrRole     – your own data, or staff looking it up
+//   6. readsPublic           – GET is open, writes must pass a gate
+// roleCheck.js adds refreshRole: staff tokens are re-checked against the
+// member's current role, so a demotion does not wait for the token to expire.
 const jwt = require('jsonwebtoken');
 
 const IDENTITY_HEADERS = ['x-member-id', 'x-member-email', 'x-member-role'];
@@ -65,10 +68,11 @@ function createAuth(secret) {
     };
   }
 
-  // Reads are public, anything that changes the catalogue needs staff
-  function staffForWrites(req, res, next) {
-    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-    return authenticateToken(req, res, () => requireRole(...STAFF)(req, res, next));
+  // Reads pass straight through; anything that changes data must pass `gate`
+  // (for the catalogue: a logged-in librarian or admin)
+  function readsPublic(gate) {
+    return (req, res, next) =>
+      (['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? next() : gate(req, res, next));
   }
 
   return {
@@ -77,7 +81,7 @@ function createAuth(secret) {
     requireSelf,
     requireRole,
     requireSelfOrRole,
-    staffForWrites,
+    readsPublic,
     STAFF
   };
 }
