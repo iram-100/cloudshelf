@@ -1,0 +1,6 @@
+# Shell scripts and config must keep Linux line endings, or they break on the Ubuntu VM
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.docx binary
