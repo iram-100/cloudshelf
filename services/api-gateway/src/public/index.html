@@ -1,1 +1,231 @@
-<!doctype html><title>CloudShelf</title><p>CloudShelf gateway is running.</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>CloudShelf Library</title>
+  <meta name="description" content="Search the shelves, borrow books, renew loans and collect held books at CloudShelf Library.">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="#catalogue">CloudShelf Library</a>
+      <nav class="nav" aria-label="Main">
+        <a href="#catalogue" data-route="catalogue">Catalogue</a>
+        <a href="#basket" data-route="basket">Basket <span class="badge" id="basket-count" aria-label="items in basket">0</span></a>
+        <a href="#loans" data-route="loans">My loans</a>
+        <a href="#holds" data-route="holds">My holds</a>
+        <a href="#librarian" data-route="librarian" id="nav-librarian" hidden>Librarian</a>
+      </nav>
+      <div class="auth-area" id="auth-area"></div>
+    </div>
+  </header>
+
+  <div class="notices" id="notices" role="status" aria-live="polite"></div>
+
+  <main id="main" class="container">
+
+    <!-- Catalogue -->
+    <section id="section-catalogue" class="section" aria-labelledby="title-catalogue">
+      <h1 id="title-catalogue">Catalogue</h1>
+      <p class="lede">Search the shelves, then borrow a book or place a hold on one that is out.</p>
+
+      <div class="filters" role="search">
+        <label class="field">
+          <span>Search by title or author</span>
+          <input id="search" type="search" autocomplete="off" placeholder="Try orwell or clean code">
+        </label>
+        <label class="field">
+          <span>Genre</span>
+          <select id="genre-filter">
+            <option value="">All genres</option>
+          </select>
+        </label>
+        <label class="check">
+          <input id="available-only" type="checkbox">
+          Available now
+        </label>
+      </div>
+
+      <p id="book-status" class="status-line" aria-live="polite"></p>
+      <div id="book-results" class="book-grid"></div>
+    </section>
+
+    <!-- Basket -->
+    <section id="section-basket" class="section" aria-labelledby="title-basket" hidden>
+      <h1 id="title-basket">Your basket</h1>
+      <p class="lede">Books in your basket are held for a short time. Borrow them all at once.</p>
+
+      <div class="basket-layout">
+        <div class="panel">
+          <p id="basket-expiry" class="muted"></p>
+          <div id="basket-list" class="stack"></div>
+          <p class="mt-lg">
+            <button id="borrow-all" class="button button-primary" type="button" disabled>Borrow all</button>
+          </p>
+        </div>
+        <div class="panel checkout-result" id="checkout-result" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- My loans -->
+    <section id="section-loans" class="section" aria-labelledby="title-loans" hidden>
+      <h1 id="title-loans">My loans</h1>
+      <h2>On loan</h2>
+      <div id="loans-active" class="stack"></div>
+      <h2>History</h2>
+      <div id="loans-history" class="stack"></div>
+    </section>
+
+    <!-- My holds -->
+    <section id="section-holds" class="section" aria-labelledby="title-holds" hidden>
+      <h1 id="title-holds">My holds</h1>
+      <h2>Active holds</h2>
+      <div id="holds-active" class="stack"></div>
+      <h2>Past holds</h2>
+      <div id="holds-past" class="stack"></div>
+    </section>
+
+    <!-- Librarian desk (staff only) -->
+    <section id="section-librarian" class="section" aria-labelledby="title-librarian" hidden>
+      <h1 id="title-librarian">Librarian desk</h1>
+      <p class="lede">Loans and holds at a glance, overdue books, and catalogue tools.</p>
+
+      <div class="stat-grid">
+        <div class="stat">
+          <span class="stat-label">Active loans</span>
+          <span class="stat-value" id="stat-active">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Overdue</span>
+          <span class="stat-value" id="stat-overdue">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Holds waiting</span>
+          <span class="stat-value" id="stat-waiting">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Holds ready to collect</span>
+          <span class="stat-value" id="stat-ready">-</span>
+        </div>
+      </div>
+
+      <div class="panel-grid">
+        <div class="panel">
+          <h2 class="mt-lg">Overdue loans</h2>
+          <div id="overdue-table" class="table-wrap"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Add a book</h2>
+          <form id="book-form" class="form-grid">
+            <label class="field">
+              <span>ISBN</span>
+              <input type="text" name="isbn" required placeholder="978-0-13-235088-4">
+            </label>
+            <label class="field">
+              <span>Title</span>
+              <input type="text" name="title" required>
+            </label>
+            <label class="field">
+              <span>Author</span>
+              <input type="text" name="author" required>
+            </label>
+            <label class="field">
+              <span>Genre</span>
+              <select id="book-genre" name="genre_id" required>
+                <option value="">Choose a genre</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Shelf location</span>
+              <input type="text" name="shelf_location" required placeholder="TEC-04">
+            </label>
+            <label class="field">
+              <span>Copies</span>
+              <input type="number" name="total_copies" required min="1" value="1">
+            </label>
+            <label class="field">
+              <span>Publish year (optional)</span>
+              <input type="number" name="publish_year" min="1000" max="2100">
+            </label>
+            <label class="field">
+              <span>Publisher (optional)</span>
+              <input type="text" name="publisher">
+            </label>
+            <label class="field">
+              <span>Description (optional)</span>
+              <textarea name="description"></textarea>
+            </label>
+            <button id="book-submit" class="button button-primary" type="submit">Add book</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel mt-lg" id="admin-panel" hidden>
+        <h2>Members</h2>
+        <p class="muted">Change a member's role with the menu. Admins can also open the
+          <a href="/dashboard">metrics dashboard</a>.</p>
+        <div id="members-table" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- Account -->
+    <section id="section-account" class="section" aria-labelledby="title-account" hidden>
+      <h1 id="title-account">Account</h1>
+
+      <div class="panel narrow" id="account-status" hidden>
+        <p id="account-status-text"></p>
+        <button id="account-logout" class="button button-ghost" type="button">Log out</button>
+      </div>
+
+      <div class="account-grid" id="account-forms">
+        <form id="login-form" class="panel form-grid" aria-labelledby="title-login">
+          <h2 id="title-login">Log in</h2>
+          <label class="field">
+            <span>Email</span>
+            <input id="login-email" type="email" name="email" autocomplete="username" required>
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input type="password" name="password" autocomplete="current-password" required>
+          </label>
+          <button id="login-submit" class="button button-primary" type="submit">Log in</button>
+        </form>
+
+        <form id="register-form" class="panel form-grid" aria-labelledby="title-register">
+          <h2 id="title-register">Create an account</h2>
+          <label class="field">
+            <span>Full name</span>
+            <input type="text" name="full_name" autocomplete="name" required placeholder="Emily Carter">
+          </label>
+          <label class="field">
+            <span>Email</span>
+            <input type="email" name="email" autocomplete="email" required>
+          </label>
+          <label class="field">
+            <span>Password (at least 8 characters)</span>
+            <input type="password" name="password" autocomplete="new-password" minlength="8" required>
+          </label>
+          <label class="field">
+            <span>Phone (optional)</span>
+            <input type="tel" name="phone" autocomplete="tel">
+          </label>
+          <button id="register-submit" class="button button-primary" type="submit">Create account</button>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="site-footer container">
+    CloudShelf Library. Borrow, renew and collect held books from one place.
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

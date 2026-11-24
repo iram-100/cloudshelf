@@ -1,1 +1,440 @@
-<!doctype html><title>CloudShelf</title><p>CloudShelf gateway is running.</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>CloudShelf Metrics</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="/">CloudShelf Library</a>
+      <nav class="nav" aria-label="Dashboard">
+        <a href="/">Back to library</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container section">
+    <h1>Gateway metrics</h1>
+    <p class="lede">Live numbers from the API gateway, refreshed every 5 seconds. Admins only.</p>
+
+    <section class="panel narrow" id="login-panel" aria-labelledby="login-title">
+      <h2 id="login-title">Admin login</h2>
+      <form id="login-form" class="form-grid">
+        <label class="field">
+          <span>Email</span>
+          <input type="email" name="email" autocomplete="username" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <button id="login-submit" class="button button-primary" type="submit">Log in</button>
+      </form>
+      <p id="login-status" class="status-line" aria-live="polite"></p>
+    </section>
+
+    <section id="dashboard" aria-label="Metrics" hidden>
+      <div class="dash-bar">
+        <span id="dash-user" class="muted"></span>
+        <span id="last-updated" class="muted"></span>
+        <button id="dash-logout" class="button button-ghost" type="button">Log out</button>
+      </div>
+      <p id="dash-status" class="status-line" aria-live="polite"></p>
+
+      <div class="metric-grid">
+        <div class="stat">
+          <span class="stat-label">Total requests</span>
+          <span class="stat-value" id="m-requests">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Error responses (5xx)</span>
+          <span class="stat-value" id="m-errors">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Average latency</span>
+          <span class="stat-value" id="m-latency">-</span>
+          <span class="stat-hint">ms per request</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Active requests</span>
+          <span class="stat-value" id="m-active">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Successful logins</span>
+          <span class="stat-value" id="m-logins">-</span>
+          <span class="stat-hint" id="m-logins-hint"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Registrations</span>
+          <span class="stat-value" id="m-registrations">-</span>
+          <span class="stat-hint" id="m-registrations-hint"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Checkouts</span>
+          <span class="stat-value" id="m-checkouts">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Returns</span>
+          <span class="stat-value" id="m-returns">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Renewals</span>
+          <span class="stat-value" id="m-renewals">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Holds placed</span>
+          <span class="stat-value" id="m-holds">-</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Gateway memory</span>
+          <span class="stat-value" id="m-memory">-</span>
+          <span class="stat-hint">MB resident</span>
+        </div>
+      </div>
+
+      <section class="panel mt-lg" aria-labelledby="routes-title">
+        <h2 id="routes-title">Requests by route</h2>
+        <div id="route-table" class="table-wrap"></div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var SESSION_KEY = 'cloudshelf.session';
+      var POLL_MS = 5000;
+      var BYTES_PER_MB = 1048576;
+      var state = { session: readSession(), timer: null, busy: false };
+
+      function $(id) {
+        return document.getElementById(id);
+      }
+
+      function setText(id, text) {
+        $(id).textContent = text;
+      }
+
+      function el(tag, options, children) {
+        var node = document.createElement(tag);
+        var opts = options || {};
+        if (opts.className) node.className = opts.className;
+        if (opts.text !== undefined && opts.text !== null) node.textContent = String(opts.text);
+        (children || []).forEach(function (child) {
+          node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+        });
+        return node;
+      }
+
+      function buildTable(headers, rows) {
+        var headRow = el('tr', {}, headers.map(function (label) {
+          var th = el('th', { text: label });
+          th.setAttribute('scope', 'col');
+          return th;
+        }));
+        return el('table', { className: 'data-table' }, [
+          el('thead', {}, [headRow]),
+          el('tbody', {}, rows)
+        ]);
+      }
+
+      // ---------- Session (sessionStorage only) ----------
+
+      function readSession() {
+        try {
+          var raw = window.sessionStorage.getItem(SESSION_KEY);
+          if (!raw) return null;
+          var parsed = JSON.parse(raw);
+          return parsed && typeof parsed.token === 'string' && parsed.token ? parsed : null;
+        } catch (err) {
+          // Storage blocked: behave as logged out.
+          return null;
+        }
+      }
+
+      function saveSession(session) {
+        state.session = session;
+        try {
+          window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        } catch (err) {
+          // Storage blocked: the session still works for this page load.
+        }
+      }
+
+      function forgetSession() {
+        state.session = null;
+        try {
+          window.sessionStorage.removeItem(SESSION_KEY);
+        } catch (err) {
+          // Nothing to clear when storage is blocked.
+        }
+      }
+
+      // ---------- API ----------
+
+      function apiError(status, message) {
+        var error = new Error(message);
+        error.status = status;
+        return error;
+      }
+
+      async function api(path, options) {
+        var opts = options || {};
+        var init = { method: opts.method || 'GET', headers: { Accept: 'application/json' } };
+        if (opts.body !== undefined) {
+          init.headers['Content-Type'] = 'application/json';
+          init.body = JSON.stringify(opts.body);
+        }
+        if (!opts.anonymous && state.session) {
+          init.headers.Authorization = 'Bearer ' + state.session.token;
+        }
+
+        var response;
+        try {
+          response = await window.fetch(path, init);
+        } catch (networkError) {
+          throw apiError(0, 'Could not reach the gateway. Is it running?');
+        }
+
+        var body = null;
+        try {
+          body = await response.json();
+        } catch (parseError) {
+          body = null;
+        }
+        if (!response.ok) {
+          var message = body && body.error ? body.error : 'Request failed (' + response.status + ').';
+          throw apiError(response.status, message);
+        }
+        return body;
+      }
+
+      // ---------- Metric summary ----------
+
+      function metricNamed(metrics, name) {
+        for (var i = 0; i < metrics.length; i += 1) {
+          if (metrics[i].name === name) return metrics[i];
+        }
+        return null;
+      }
+
+      function valuesOf(metrics, name) {
+        var metric = metricNamed(metrics, name);
+        return metric && Array.isArray(metric.values) ? metric.values : [];
+      }
+
+      function sumValues(values, keep) {
+        return values.reduce(function (sum, item) {
+          if (keep && !keep(item)) return sum;
+          return sum + (Number(item.value) || 0);
+        }, 0);
+      }
+
+      function labelOf(item, key) {
+        return item.labels ? String(item.labels[key]) : '';
+      }
+
+      function metricNameOf(item) {
+        return String(item.metricName || '');
+      }
+
+      function outcomeSplit(values) {
+        var all = sumValues(values);
+        var ok = sumValues(values, function (item) { return labelOf(item, 'outcome') === 'success'; });
+        return { ok: ok, failed: all - ok };
+      }
+
+      function routeTotals(values) {
+        var map = Object.create(null);
+        values.forEach(function (item) {
+          var route = labelOf(item, 'route') || '(unknown)';
+          map[route] = (map[route] || 0) + (Number(item.value) || 0);
+        });
+        return Object.keys(map)
+          .map(function (route) { return { route: route, count: map[route] }; })
+          .sort(function (a, b) { return b.count - a.count; });
+      }
+
+      function summarise(metrics) {
+        var requests = valuesOf(metrics, 'http_requests_total');
+        var latency = valuesOf(metrics, 'http_request_duration_seconds');
+        var events = valuesOf(metrics, 'cloudshelf_loan_events_total');
+        var latencySum = sumValues(latency, function (item) {
+          return metricNameOf(item).slice(-4) === '_sum';
+        });
+        var latencyCount = sumValues(latency, function (item) {
+          return metricNameOf(item).slice(-6) === '_count';
+        });
+        var eventCount = function (name) {
+          return sumValues(events, function (item) { return labelOf(item, 'event') === name; });
+        };
+        return {
+          requests: sumValues(requests),
+          errors: sumValues(requests, function (item) { return Number(labelOf(item, 'status')) >= 500; }),
+          latencyMs: latencyCount ? (latencySum / latencyCount) * 1000 : null,
+          active: sumValues(valuesOf(metrics, 'http_active_requests')),
+          logins: outcomeSplit(valuesOf(metrics, 'cloudshelf_logins_total')),
+          registrations: outcomeSplit(valuesOf(metrics, 'cloudshelf_registrations_total')),
+          checkouts: eventCount('checkout'),
+          returns: eventCount('return'),
+          renewals: eventCount('renewal'),
+          holds: eventCount('hold_placed'),
+          memoryMb: sumValues(valuesOf(metrics, 'process_resident_memory_bytes')) / BYTES_PER_MB,
+          routes: routeTotals(requests)
+        };
+      }
+
+      function fmt(number) {
+        return Math.round(number).toLocaleString('en-GB');
+      }
+
+      // ---------- Rendering ----------
+
+      function renderRoutes(routes) {
+        var container = $('route-table');
+        if (!routes.length) {
+          container.replaceChildren(el('p', { className: 'empty', text: 'No requests recorded yet.' }));
+          return;
+        }
+        var max = routes[0].count || 1;
+        var rows = routes.map(function (row) {
+          var fill = el('div', { className: 'bar-fill' });
+          fill.style.width = Math.max(2, Math.round((row.count / max) * 100)) + '%';
+          var bar = el('div', { className: 'bar-track' });
+          bar.appendChild(fill);
+          var cellBar = el('td', { className: 'bar-cell' });
+          cellBar.appendChild(bar);
+          return el('tr', {}, [
+            el('td', {}, [el('code', { text: row.route })]),
+            el('td', { text: fmt(row.count) }),
+            cellBar
+          ]);
+        });
+        container.replaceChildren(buildTable(['Route', 'Requests', 'Share'], rows));
+      }
+
+      function render(summary) {
+        setText('m-requests', fmt(summary.requests));
+        setText('m-errors', fmt(summary.errors));
+        setText('m-latency', summary.latencyMs === null ? '-' : summary.latencyMs.toFixed(1));
+        setText('m-active', fmt(summary.active));
+        setText('m-logins', fmt(summary.logins.ok));
+        setText('m-logins-hint', fmt(summary.logins.failed) + ' failed');
+        setText('m-registrations', fmt(summary.registrations.ok));
+        setText('m-registrations-hint', fmt(summary.registrations.failed) + ' failed');
+        setText('m-checkouts', fmt(summary.checkouts));
+        setText('m-returns', fmt(summary.returns));
+        setText('m-renewals', fmt(summary.renewals));
+        setText('m-holds', fmt(summary.holds));
+        setText('m-memory', summary.memoryMb.toFixed(1));
+        renderRoutes(summary.routes);
+      }
+
+      // ---------- Polling ----------
+
+      function stopPolling() {
+        if (state.timer !== null) {
+          window.clearInterval(state.timer);
+          state.timer = null;
+        }
+      }
+
+      function showLogin(message) {
+        stopPolling();
+        $('dashboard').hidden = true;
+        $('login-panel').hidden = false;
+        setText('login-status', message || '');
+      }
+
+      function endSession(message) {
+        forgetSession();
+        showLogin(message);
+      }
+
+      async function refresh() {
+        if (!state.session || state.busy) return;
+        state.busy = true;
+        try {
+          var metrics = await api('/api/admin/metrics/json');
+          render(summarise(metrics));
+          setText('last-updated', 'Updated ' + new Date().toLocaleTimeString('en-GB'));
+          setText('dash-status', '');
+        } catch (err) {
+          if (err.status === 401) {
+            endSession('Your session has ended. Please log in again.');
+          } else if (err.status === 403) {
+            endSession('This dashboard is for admins only.');
+          } else {
+            setText('dash-status', 'Could not refresh the numbers: ' + err.message);
+          }
+        } finally {
+          state.busy = false;
+        }
+      }
+
+      function showDashboard() {
+        $('login-panel').hidden = true;
+        $('dashboard').hidden = false;
+        setText('dash-user', state.session.fullName + ' (' + state.session.role + ')');
+        stopPolling();
+        refresh();
+        state.timer = window.setInterval(refresh, POLL_MS);
+      }
+
+      // ---------- Login and logout ----------
+
+      async function handleLogin(event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var button = $('login-submit');
+        var data = new FormData(form);
+        var credentials = {
+          email: String(data.get('email') || '').trim(),
+          password: String(data.get('password') || '')
+        };
+        button.disabled = true;
+        setText('login-status', 'Logging in...');
+        try {
+          var result = await api('/api/auth/login', { method: 'POST', body: credentials, anonymous: true });
+          if (result.role !== 'admin') {
+            setText('login-status', 'This dashboard is for admins only.');
+            return;
+          }
+          saveSession({
+            token: result.token,
+            role: result.role,
+            memberId: result.memberId,
+            fullName: result.fullName,
+            email: result.email
+          });
+          form.reset();
+          showDashboard();
+        } catch (err) {
+          setText('login-status', err.message);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      $('login-form').addEventListener('submit', handleLogin);
+      $('dash-logout').addEventListener('click', function () {
+        endSession('You have logged out.');
+      });
+
+      if (state.session && state.session.role === 'admin') {
+        showDashboard();
+      } else {
+        forgetSession();
+        showLogin('');
+      }
+    })();
+  </script>
+</body>
+</html>
