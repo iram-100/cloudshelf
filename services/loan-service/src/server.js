@@ -25,7 +25,12 @@ function buildApp({ stores, clients }) {
   app.use(express.json({ limit: '10kb' }));
   app.use(morganMiddleware);
 
-  const holdsService = createHoldsService({ holds: stores.holds, clients, pickupDays: settings.HOLD_PICKUP_DAYS });
+  const holdsService = createHoldsService({
+    holds: stores.holds,
+    restocks: stores.restocks,
+    clients,
+    pickupDays: settings.HOLD_PICKUP_DAYS
+  });
   const basketStore = createBasketStore(stores.redisClient, settings.BASKET_TTL_SECONDS);
   const deps = { ...stores, clients, holdsService, basketStore, settings };
 
@@ -62,12 +67,10 @@ async function start() {
 
   app.listen(settings.PORT, () => logger.info(`${SERVICE_NAME} started`, { port: settings.PORT }));
 
-  // Uncollected holds expire even if nobody calls the API for a while
-  setInterval(() => {
-    holdsService.expireStaleHolds().catch((err) =>
-      logger.error('Hold sweep failed', { error: err.message })
-    );
-  }, settings.HOLD_SWEEP_SECONDS * 1000).unref();
+  // Every HOLD_SWEEP_SECONDS: expire uncollected holds, retry copies the
+  // catalogue missed, and move any shelf copies to members who are waiting.
+  // Each step logs its own errors, so the sweep itself never throws.
+  setInterval(() => { holdsService.sweep(); }, settings.HOLD_SWEEP_SECONDS * 1000).unref();
 }
 
 if (require.main === module) {

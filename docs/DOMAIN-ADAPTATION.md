@@ -105,6 +105,8 @@ A library looks like a shop on the surface: browse, pick, check out. Underneath 
 
 **New collection `holds`** (Part C): `{ memberId, bookId, title, status: waiting|ready|fulfilled|cancelled|expired, open, createdAt, readyAt, readyUntil, statusHistory }`. A unique partial index on `{memberId, bookId}` where `open: true` allows one open hold per title per member. See [EXTRA-FEATURE.md](EXTRA-FEATURE.md).
 
+**New collection `pending_restocks`** (`{ bookId, createdAt, attempts, lastError }`): if the catalogue service cannot be reached at the moment a copy comes free, the copy is recorded here instead of being lost, and the loan service's sweep puts it back on the shelf once the catalogue answers.
+
 ### Redis
 
 **`cart:user{id}` → `basket:member{id}`.** The idea is the same as the lab: temporary data with a one-hour expiry, which becomes permanent records at checkout. Two changes:

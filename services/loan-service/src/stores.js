@@ -18,6 +18,9 @@ async function connectStores({ mongoUrl, mongoDb, redisUrl }) {
 
   const loans = db.collection('loans');
   const holds = db.collection('holds');
+  // Copies that could not be put back on the shelf while the catalogue was
+  // down. The hold sweep retries them, so an outage never loses a copy.
+  const restocks = db.collection('pending_restocks');
 
   // Indexes match the questions the service asks most often
   await Promise.all([
@@ -39,7 +42,7 @@ async function connectStores({ mongoUrl, mongoDb, redisUrl }) {
     )
   ]);
 
-  return { mongoClient, redisClient, loans, holds };
+  return { mongoClient, redisClient, loans, holds, restocks };
 }
 
 module.exports = { connectStores };

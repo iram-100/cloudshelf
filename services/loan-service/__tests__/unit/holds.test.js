@@ -34,20 +34,50 @@ function fakeHoldsCollection(initial) {
       const found = docs.find((d) => matches(d, filter));
       if (found) docs = docs.map((d) => (d === found ? apply(found, update) : d));
     },
+    async updateMany(filter, update) {
+      docs = docs.map((d) => (matches(d, filter) ? apply(d, update) : d));
+    },
     async countDocuments(filter) {
       return docs.filter((d) => matches(d, filter)).length;
+    },
+    async distinct(field, filter) {
+      return [...new Set(docs.filter((d) => matches(d, filter)).map((d) => d[field]))];
+    }
+  };
+}
+
+// Stand-in for the pending_restocks collection
+function fakeRestocks() {
+  let docs = [];
+  let nextId = 1;
+  return {
+    all: () => docs,
+    async insertOne(doc) { docs = [...docs, { _id: nextId++, ...doc }]; },
+    find: () => ({ sort: () => ({ limit: () => ({ toArray: async () => [...docs] }) }) }),
+    async deleteOne({ _id }) { docs = docs.filter((d) => d._id !== _id); },
+    async updateOne({ _id }, update) {
+      docs = docs.map((d) => (d._id === _id
+        ? { ...d, ...update.$set, attempts: d.attempts + (update.$inc ? update.$inc.attempts : 0) }
+        : d));
     }
   };
 }
 
 const NOW = new Date('2026-11-25T10:00:00Z');
 const day = (n) => new Date(NOW.getTime() + n * 86400000);
+const conflict = Object.assign(new Error('No copies available'), { status: 409 });
+const gone = Object.assign(new Error('Book not found'), { status: 404 });
+const down = Object.assign(new Error('catalog-service unreachable'), { status: 503 });
 
 function setup(holdDocs) {
   const holds = fakeHoldsCollection(holdDocs);
-  const clients = { returnCopy: jest.fn().mockResolvedValue({}) };
-  const service = createHoldsService({ holds, clients, pickupDays: 3 });
-  return { holds, clients, service };
+  const restocks = fakeRestocks();
+  const clients = {
+    returnCopy: jest.fn().mockResolvedValue({}),
+    takeCopy: jest.fn().mockRejectedValue(conflict)
+  };
+  const service = createHoldsService({ holds, restocks, clients, pickupDays: 3 });
+  return { holds, restocks, clients, service };
 }
 
 describe('allocateFreedCopy', () => {
@@ -120,6 +150,74 @@ describe('claimReadyHold / unclaimHold', () => {
       { _id: 'r', memberId: 5, bookId: 8, status: 'ready', open: true, createdAt: day(-2), readyUntil: day(1) }
     ]);
     expect(await service.claimReadyHold(6, 8, NOW)).toBeNull();
+  });
+});
+
+describe('catalogue outages never lose a copy', () => {
+  test('a copy that cannot be put back is queued, then restocked by the sweep', async () => {
+    const { service, restocks, clients } = setup([]);
+    clients.returnCopy.mockRejectedValueOnce(down);
+
+    const result = await service.allocateFreedCopy(8, NOW);
+    expect(result.restockPending).toBe(true);
+    expect(restocks.all()).toHaveLength(1);
+
+    expect(await service.retryPendingRestocks()).toBe(1);
+    expect(restocks.all()).toHaveLength(0);
+    expect(clients.returnCopy).toHaveBeenCalledTimes(2);
+  });
+
+  test('while the catalogue is still down, the restock stays queued and counts the attempt', async () => {
+    const { service, restocks, clients } = setup([]);
+    clients.returnCopy.mockRejectedValue(down);
+    await service.allocateFreedCopy(8, NOW);
+
+    expect(await service.retryPendingRestocks()).toBe(0);
+    expect(restocks.all()[0]).toMatchObject({ bookId: 8, attempts: 1 });
+  });
+});
+
+describe('fillQueueFromShelf', () => {
+  test('copies a librarian added go to the waiting members, oldest first', async () => {
+    const { service, holds, clients } = setup([
+      { _id: 'a', memberId: 5, bookId: 8, status: 'waiting', open: true, createdAt: day(-3) },
+      { _id: 'b', memberId: 6, bookId: 8, status: 'waiting', open: true, createdAt: day(-2) },
+      { _id: 'c', memberId: 7, bookId: 8, status: 'waiting', open: true, createdAt: day(-1) }
+    ]);
+    // two copies on the shelf, then none
+    clients.takeCopy.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockRejectedValue(conflict);
+
+    expect(await service.fillQueueFromShelf(NOW)).toBe(2);
+    const status = Object.fromEntries(holds.all().map((h) => [h._id, h.status]));
+    expect(status).toEqual({ a: 'ready', b: 'ready', c: 'waiting' });
+  });
+
+  test('with nothing on the shelf, nobody moves', async () => {
+    const { service, holds } = setup([
+      { _id: 'a', memberId: 5, bookId: 8, status: 'waiting', open: true, createdAt: day(-3) }
+    ]);
+    expect(await service.fillQueueFromShelf(NOW)).toBe(0);
+    expect(holds.all()[0].status).toBe('waiting');
+  });
+
+  test('holds on a withdrawn book are cancelled', async () => {
+    const { service, holds, clients } = setup([
+      { _id: 'a', memberId: 5, bookId: 8, status: 'waiting', open: true, createdAt: day(-3) }
+    ]);
+    clients.takeCopy.mockRejectedValue(gone);
+    await service.fillQueueFromShelf(NOW);
+    expect(holds.all()[0]).toMatchObject({ status: 'cancelled', open: false });
+  });
+});
+
+describe('sweep', () => {
+  test('runs every step and keeps going when one fails', async () => {
+    const { service, clients } = setup([
+      { _id: 'a', memberId: 5, bookId: 8, status: 'waiting', open: true, createdAt: day(-3) }
+    ]);
+    clients.takeCopy.mockRejectedValue(down);          // fillQueueFromShelf will throw
+    const result = await service.sweep(NOW);
+    expect(result).toEqual({ expired: 0, restocked: 0, promoted: null });
   });
 });
 

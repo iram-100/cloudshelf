@@ -154,7 +154,7 @@ docker compose down -v     # stop and DELETE all data; init.sql runs again on ne
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Unit (Jest) | `cd services/<service> && npm ci && npm test` | 158 tests: ISBN check digits, registration rules, loan limits, renewals, overdue maths, holds queue order and expiry, JWT/role middleware, metric labels |
+| Unit (Jest) | `cd services/<service> && npm ci && npm test` | 164 tests: ISBN check digits, registration rules, loan limits, renewals, overdue maths, holds queue order and expiry, JWT/role middleware, metric labels |
 | Coverage | `npm run test:coverage` | the build fails below 80% branches / 90% lines on the logic modules |
 | End to end | `./scripts/smoke-test.sh` | 86 real requests through the gateway: every role, every attack in Labs 8.1/8.2, a full borrow, renew, return and hold cycle |
 

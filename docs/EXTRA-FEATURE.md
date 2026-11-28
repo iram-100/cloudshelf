@@ -38,6 +38,7 @@ Real libraries solve this with **holds** (reservations). It is the one library b
 | **A unique partial index** `{memberId, bookId}` where `open: true` | The rule "one open hold per member per title" is enforced by the database. A double-clicked "Place hold" gets a clean 409 instead of a duplicate. |
 | **`open: true/false` field** instead of indexing on status | MongoDB partial indexes support simple equality reliably, so one boolean marks "waiting or ready". |
 | **Expiry runs in two places**: a sweep every 60 s, plus before every checkout and hold request | The sweep means copies move on even when nobody is using the site. The on-demand check means a request never sees a stale "ready" hold. Both call the same function, and it is safe to run twice. |
+| **The sweep also repairs**: it retries copies the catalogue missed (`pending_restocks`), moves shelf copies to waiting members, and cancels holds on withdrawn books | Each step is independent and safe to repeat, so an outage or a crash can delay the library's state but never corrupt it. |
 | **Queue position is calculated, not stored** | Storing positions would mean renumbering everyone when someone cancels. Counting the waiting holds created earlier is always correct. |
 | **Limits**: 3 open holds per member, only when no copies are on the shelf | Stops one member reserving the whole catalogue, and stops holds being used to skip the normal borrowing flow. |
 
@@ -75,5 +76,8 @@ Real libraries solve this with **holds** (reservations). It is the one library b
 
 - There are no notifications. A member sees a ready hold when they open "My holds", and a real system would email them. That is the natural next step: an event on `ready` consumed by a notification service.
 - Expiry depends on the loan service running. If it is down for days, holds expire late, though still in order, when it starts again.
-- If a librarian **adds** copies while people are waiting, the new copies go on the open shelf instead of to the queue. The catalogue service does not know about holds; the fix would be for it to publish a "copies added" event that the loan service consumes.
-- MySQL (stock) and MongoDB (loans, holds) are separate databases, so they cannot share one transaction. Consistency comes from atomic single-row updates plus compensation: copies are put back if a checkout fails part-way. If the catalogue is unreachable at the exact moment of a return, the return is still recorded and the error is logged for staff, but the shelf count stays one behind until fixed.
+- If a librarian **adds** copies while people are waiting, the new copies sit on the open shelf until the next sweep, up to 60 seconds. The sweep then moves them to the queue. The catalogue service does not know about holds, so a "copies added" event from it would make this instant.
+- MySQL (stock) and MongoDB (loans, holds) are separate databases, so they cannot share one transaction. Consistency comes from three things:
+  - Atomic single-row updates.
+  - Compensation: copies are put back if a checkout fails part-way.
+  - The `pending_restocks` collection: if the catalogue is unreachable at the moment a copy comes free, the copy is written down there and the sweep puts it back on the shelf once the catalogue answers again. Tested live by stopping `catalog-service`, returning a book, and starting it again.
