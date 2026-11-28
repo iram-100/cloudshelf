@@ -13,6 +13,7 @@ It is the CloudEats food ordering system from the labs, moved to a new business.
 | [docs/API.md](docs/API.md) | Every endpoint, who may call it, and example requests |
 | [docs/EXTRA-FEATURE.md](docs/EXTRA-FEATURE.md) | Part C: the holds queue, and why it is designed this way |
 | [docs/VM-SETUP.md](docs/VM-SETUP.md) | Building the Ubuntu VM from nothing (VirtualBox, Lab 1.1) |
+| [docs/REFLECTION.md](docs/REFLECTION.md) | Part B reflection |
 
 ---
 
