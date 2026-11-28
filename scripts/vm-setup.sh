@@ -15,7 +15,9 @@ APP_DIR="${APP_DIR:-$HOME/cloudshelf}"
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$1"; }
 
 say "1/5 Installing Docker Engine (official repository)"
-if ! command -v docker >/dev/null 2>&1; then
+# Check for the Linux engine itself, not just any "docker" on the PATH
+# (on WSL the PATH can contain the Windows docker.exe).
+if [ ! -x /usr/bin/docker ] || ! /usr/bin/docker compose version >/dev/null 2>&1; then
   sudo apt-get update -y
   sudo apt-get install -y ca-certificates curl git python3 openssl
   sudo install -m 0755 -d /etc/apt/keyrings
@@ -28,12 +30,12 @@ https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_C
   sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   sudo usermod -aG docker "$USER"
 else
-  echo "Docker already installed: $(docker --version)"
+  echo "Docker already installed: $(/usr/bin/docker --version)"
 fi
 
 # Until the next login the new docker group is not active, so use sudo for now
-DOCKER="docker"
-docker info >/dev/null 2>&1 || DOCKER="sudo docker"
+DOCKER="/usr/bin/docker"
+/usr/bin/docker info >/dev/null 2>&1 || DOCKER="sudo /usr/bin/docker"
 
 say "2/5 Getting the code"
 if [ -f docker-compose.yml ] && [ -d services ]; then
