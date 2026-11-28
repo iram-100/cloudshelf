@@ -46,7 +46,7 @@ On the VM:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/<your-username>/cloudshelf.git ~/cloudshelf
+git clone https://github.com/iram-100/cloudshelf.git ~/cloudshelf
 cd ~/cloudshelf
 ./scripts/vm-setup.sh
 ```

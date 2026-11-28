@@ -67,7 +67,7 @@ It is the CloudEats food ordering system from the labs, moved to a new business.
 ### Option A: one command on a fresh Ubuntu VM
 
 ```bash
-git clone https://github.com/<your-username>/cloudshelf.git ~/cloudshelf
+git clone https://github.com/iram-100/cloudshelf.git ~/cloudshelf
 cd ~/cloudshelf
 ./scripts/vm-setup.sh
 ```
@@ -92,7 +92,7 @@ sudo usermod -aG docker $USER     # then log out and back in
 #### Step 2: Get the code
 
 ```bash
-git clone https://github.com/<your-username>/cloudshelf.git ~/cloudshelf
+git clone https://github.com/iram-100/cloudshelf.git ~/cloudshelf
 cd ~/cloudshelf
 ```
 
